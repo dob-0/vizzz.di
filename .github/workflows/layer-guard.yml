@@ -1,0 +1,43 @@
+name: Layer guard
+
+# No new personal or private data in this public repo (di-atlas decision 2026-11-25, three info layers).
+# Checks the ADDED lines of a pull request: a tailnet address always; the private list when the
+# LAYER_DENYLIST secret is set (a fork's run has no secret and says so in one line).
+# A hit prints file:line and the rule only, never the matched text: this log is public.
+# The checker is a copy of dob-0/di.iiii scripts/check-layers.mjs at commit
+# 836242fea4906bf75ccae6d821d40e4d510fc6b5 (sha256 41544144da14…), kept here so this check
+# needs no other repo to be reachable. Update it by copying that file again.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  layers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      # The repo's own pull requests must carry the list: a missing secret fails here instead of passing
+      # on the generic rule alone. A fork's pull request gets no secrets, so it runs the generic rule only.
+      - name: Private list is set
+        if: github.event.pull_request.head.repo.fork == false
+        env:
+          LAYER_DENYLIST: ${{ secrets.LAYER_DENYLIST }}
+        run: |
+          if [ -z "$LAYER_DENYLIST" ]; then
+            echo "::error::layer guard: the LAYER_DENYLIST secret is not set on this repo"
+            exit 1
+          fi
+      - name: Check info layers
+        env:
+          LAYER_DENYLIST: ${{ secrets.LAYER_DENYLIST }}
+          BASE_REF: ${{ github.base_ref }}
+        run: node .github/layer-guard/check-layers.mjs --base "origin/$BASE_REF"
